@@ -1,0 +1,51 @@
+services:
+  redis:
+    image: redis:latest
+    container_name: redis_container
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+  db:
+    image: postgres:latest
+    container_name: postgres_container
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: mydatabase
+    volumes:
+      - ./data/db:/var/lib/postgresql/data
+
+  app:
+    build: .
+    image: app:django
+    container_name: django_container
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/django
+    working_dir: /django
+    environment:
+      - PYTHONUNBUFFERED=1
+      - CELERY_BROKER_URL=redis://redis:6379/0      # <-- pass here too if app sends tasks
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+    command: python3 manage.py runserver 0.0.0.0:8000
+    depends_on:
+      - db
+      - redis
+
+  celery:
+    restart: always
+    build:
+      context: .
+    command: celery -A core worker -l INFO
+    volumes:
+      - .:/django
+    working_dir: /django
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0       # <-- **important!**
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0   # <-- optional but recommended
+    depends_on:
+      - db
+      - redis
+      - app
